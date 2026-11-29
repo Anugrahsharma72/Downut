@@ -219,6 +219,7 @@ quoteForm.addEventListener("submit", function(event) {
         "downutQuotes",
         JSON.stringify(savedQuotes)
     );
+    if (window.downutSyncRaw) window.downutSyncRaw("downutQuotes");
 
     allQuotes = [...quotes, ...savedQuotes];
 
@@ -328,6 +329,7 @@ saveEntry.addEventListener("click", () => {
     }
 
     localStorage.setItem(ENTRY_KEY, text);
+    if (window.downutSyncRaw) window.downutSyncRaw(ENTRY_KEY);
 
     entryStatus.textContent = "Your thoughts have been saved ♡";
 
@@ -344,6 +346,7 @@ deleteEntry.addEventListener("click", () => {
     if (confirmDelete) {
 
         localStorage.removeItem(ENTRY_KEY);
+        if (window.downutSyncRaw) window.downutSyncRaw(ENTRY_KEY);
 
         dailyEntry.value = "";
 

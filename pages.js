@@ -8,13 +8,19 @@
 (() => {
     const $ = (s, r = document) => r.querySelector(s);
     const load = (k, d) => { try { return JSON.parse(localStorage.getItem("downut:" + k)) ?? d; } catch { return d; } };
-    const save = (k, v) => localStorage.setItem("downut:" + k, JSON.stringify(v));
+    const save = (k, v) => { localStorage.setItem("downut:" + k, JSON.stringify(v)); cloud.queue(k); };
+
+    /* ★ ACCOUNT SERVER (Supabase). The publishable key is safe to keep in public code:
+       the database rules only let each signed-in person reach their own rows. */
+    const SUPABASE_URL = "https://yiwlixjfjadanzyoztvu.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_Tk6OBrUoWSSvdBuXOoVMLQ_n7o3cRei";
+    const SITE_URL = location.origin + location.pathname.replace(/index\.html$/, "").replace(/\/$/, "");
     const uid = () => Math.random().toString(36).slice(2, 9);
 
     /* ★ MOVIE SEARCH KEY — paste your free TMDB key between the quotes.
        Get it at themoviedb.org → Settings → API → "Request an API key".
        Either the "API Key" (32 characters) or the "API Read Access Token" (starts with eyJ) works. */
-    const TMDB_KEY = "";
+    const TMDB_KEY = "1869c990de69cee67fa9e37fec3bbb25";
 
     // Tiny DOM helper: el("div", {class:"x", onclick:fn}, child, child...)
     function el(tag, attrs = {}, ...kids) {
@@ -1507,75 +1513,239 @@
     setTheme(load("theme", "purple"), false);
 
     const SUPPORT_EMAIL = "anugrahsharma72@gmail.com";
-    const getAccount = () => load("account", null);
-    const isSignedIn = () => !!getAccount() && load("signedIn", false) === true;
 
-    // Passwords are never stored as text: PBKDF2 + a random salt, using the browser's built-in crypto.
-    const toHex = buf => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, "0")).join("");
-    const fromHex = h => new Uint8Array(h.match(/../g).map(x => parseInt(x, 16)));
-    const newSalt = () => toHex(crypto.getRandomValues(new Uint8Array(16)));
-    async function hashPassword(pw, saltHex) {
-        if (!window.crypto || !window.crypto.subtle) throw new Error("This browser can't do secure sign-in here (use localhost or https).");
-        const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveBits"]);
-        return toHex(await crypto.subtle.deriveBits({ name: "PBKDF2", salt: fromHex(saltHex), iterations: 120000, hash: "SHA-256" }, key, 256));
+    /* ===== Cloud: Supabase client + syncing your saved data to your account ===== */
+    const sb = window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } }) : null;
+    let session = null, pulledFor = null, authRefresh = null;
+    const currentUser = () => (session && session.user) || null;
+    const isSignedIn = () => !!currentUser();
+    const displayName = () => (currentUser() && currentUser().user_metadata && currentUser().user_metadata.name) || load("name", "") || "";
+
+    const LOCAL_ONLY = new Set(["theme", "cursor", "storyWin", "account", "signedIn", "__ts"]);   // stay on this device
+    const RAW_KEYS = { downutQuotes: "json", downutDailyEntry: "text" };                         // home-page items saved by script.js
+    const tsMap = () => { try { return JSON.parse(localStorage.getItem("downut:__ts")) || {}; } catch { return {}; } };
+    const setTs = (key, ms) => { const m = tsMap(); m[key] = ms; localStorage.setItem("downut:__ts", JSON.stringify(m)); };
+    const syncable = n => !LOCAL_ONLY.has(n) && !n.startsWith("backup:") && !n.startsWith("sb-");
+
+    function readLocal(key) {
+        if (key.startsWith("raw:")) {
+            const raw = localStorage.getItem(key.slice(4));
+            if (raw === null) return null;
+            if (RAW_KEYS[key.slice(4)] === "text") return raw;
+            try { return JSON.parse(raw); } catch { return null; }
+        }
+        return load(key, null);
+    }
+    function writeLocal(key, value) {
+        if (key.startsWith("raw:")) {
+            const k = key.slice(4);
+            if (value === null) localStorage.removeItem(k);
+            else localStorage.setItem(k, RAW_KEYS[k] === "text" ? value : JSON.stringify(value));
+        } else localStorage.setItem("downut:" + key, JSON.stringify(value));
+    }
+    function localKeys() {
+        const out = [];
+        for (let i = 0; i < localStorage.length; i++) {
+            const k = localStorage.key(i);
+            if (k.startsWith("downut:")) { if (syncable(k.slice(7))) out.push(k.slice(7)); }
+            else if (RAW_KEYS[k]) out.push("raw:" + k);
+        }
+        return out;
+    }
+
+    const cloud = {
+        pending: new Set(), timer: null, status: "",
+        setStatus(s) {
+            this.status = s;
+            document.querySelectorAll(".sync-status").forEach(n => { n.textContent = s; });
+        },
+        queue(key) {
+            if (LOCAL_ONLY.has(key) || key.startsWith("backup:")) return;
+            setTs(key, Date.now());
+            if (!isSignedIn()) return;
+            this.pending.add(key);
+            this.setStatus("☁ Saving…");
+            clearTimeout(this.timer);
+            this.timer = setTimeout(() => this.flush(), 900);
+        },
+        async flush() {
+            clearTimeout(this.timer);
+            const user = currentUser();
+            if (!sb || !user || !this.pending.size) return;
+            const keys = [...this.pending];
+            this.pending.clear();
+            const ts = tsMap(), rows = [], gone = [];
+            keys.forEach(k => {
+                const v = readLocal(k);
+                if (v === null || v === undefined) gone.push(k);
+                else rows.push({ user_id: user.id, key: k, value: v, updated_at: new Date(ts[k] || Date.now()).toISOString() });
+            });
+            try {
+                if (rows.length) { const { error } = await sb.from("user_data").upsert(rows, { onConflict: "user_id,key" }); if (error) throw error; }
+                if (gone.length) { const { error } = await sb.from("user_data").delete().in("key", gone); if (error) throw error; }
+                this.setStatus("☁ All changes saved");
+            } catch (e) {
+                keys.forEach(k => this.pending.add(k));
+                this.setStatus("⚠ Couldn't sync — will retry on your next change");
+                console.warn("[downut] sync failed:", (e && e.message) || e);
+            }
+        },
+        // Merge this account's saved data with what's on this device (newest change wins).
+        async pull() {
+            const user = currentUser();
+            if (!sb || !user) return;
+            this.setStatus("☁ Syncing…");
+            const { data, error } = await sb.from("user_data").select("key,value,updated_at");
+            if (error) { this.setStatus("⚠ Couldn't reach your account data"); console.warn("[downut] pull failed:", error.message); return; }
+            const ts = tsMap(), inCloud = new Set(), push = [];
+            let changed = false, rawChanged = false;
+            for (const row of data) {
+                inCloud.add(row.key);
+                const cloudTs = Date.parse(row.updated_at) || 0, localTs = ts[row.key] || 0;
+                if (cloudTs > localTs) {
+                    const prev = readLocal(row.key);
+                    if (prev !== null && JSON.stringify(prev) !== JSON.stringify(row.value) && !row.key.startsWith("raw:"))
+                        localStorage.setItem("downut:backup:" + row.key, JSON.stringify(prev));   // keep a safety copy of anything replaced
+                    writeLocal(row.key, row.value);
+                    ts[row.key] = cloudTs;
+                    changed = true; rawChanged = rawChanged || row.key.startsWith("raw:");
+                } else if (localTs > cloudTs) push.push(row.key);
+            }
+            localKeys().forEach(k => { if (!inCloud.has(k)) push.push(k); });   // first sign-in: upload what's already here
+            localStorage.setItem("downut:__ts", JSON.stringify(ts));
+            push.forEach(k => this.pending.add(k));
+            await this.flush();
+            if (!push.length) this.setStatus("☁ All changes saved");
+            if (changed) {
+                applyName();
+                if (rawChanged && !sessionStorage.getItem("downut:reloaded")) { sessionStorage.setItem("downut:reloaded", "1"); location.reload(); return; }
+                route();
+            }
+        }
+    };
+    window.downutSyncRaw = k => cloud.queue("raw:" + k);   // script.js tells us when home-page items change
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") cloud.flush(); });
+
+    if (sb) {
+        localStorage.removeItem("downut:account"); localStorage.removeItem("downut:signedIn");   // old on-device demo login
+        sb.auth.onAuthStateChange((event, s) => {
+            session = s;
+            if (event === "PASSWORD_RECOVERY") { setTimeout(() => { location.hash = "#reset"; }, 0); return; }
+            // Never call the server straight from this callback; hand off to the next tick.
+            setTimeout(async () => {
+                const user = currentUser();
+                if (user && pulledFor !== user.id) {
+                    pulledFor = user.id;
+                    if (user.user_metadata && user.user_metadata.name && !load("name", "")) { save("name", user.user_metadata.name); applyName(); }
+                    await cloud.pull();
+                } else if (!user) pulledFor = null;
+                if (authRefresh) authRefresh();
+            }, 0);
+        });
+    }
+
+    const friendly = e => {
+        const m = (e && e.message) || "";
+        if (/invalid login/i.test(m)) return "That email or password isn't right.";
+        if (/not confirmed/i.test(m)) return "Please confirm your email first — check your inbox (and spam folder).";
+        if (/rate limit|too many|security purposes/i.test(m)) return "Too many tries — please wait a minute and try again.";
+        if (/fetch|network/i.test(m)) return "Couldn't reach the server — check your connection and try again.";
+        return m || "Something went wrong. Please try again.";
+    };
+    const unavailable = () => el("div", { class: "pg-card st-card" }, el("h3", {}, "Accounts are unavailable right now"),
+        el("p", {}, "The account service couldn't load. Check your connection and refresh the page — everything else still works."));
+
+    async function logOut() {
+        if (!confirm("Log out? Your data is saved to your account, and this device's copy will be cleared.")) return;
+        await cloud.flush();
+        await sb.auth.signOut();
+        localKeys().forEach(k => { if (k.startsWith("raw:")) localStorage.removeItem(k.slice(4)); else localStorage.removeItem("downut:" + k); });
+        localStorage.removeItem("downut:__ts");
+        sessionStorage.removeItem("downut:reloaded");
+        location.hash = "#home";
+        location.reload();
     }
 
     function loginPage() {
-        let mode = getAccount() ? "login" : "signup";
+        if (!sb) return shell("☺", "Log in", "Your personal space", unavailable());
+        let mode = "login";
         const box = el("div", { class: "pg-card st-card" });
+        authRefresh = () => { if (isSignedIn()) draw(); };
 
         function draw() {
+            if (isSignedIn()) {
+                box.replaceChildren(el("h3", {}, `You're signed in as ${displayName() || currentUser().email} ♡`),
+                    el("div", { class: "st-actions" }, el("a", { class: "primary-button", href: "#home" }, "Go to your universe"), el("a", { class: "secondary-button", href: "#settings" }, "Settings")));
+                return;
+            }
             const msg = el("p", { class: "form-msg" });
-            const field = (label, type, ph, autocomplete) => {
-                const input = el("input", { type, placeholder: ph, required: true, autocomplete, maxlength: 80 });
-                return { input, node: el("label", {}, el("small", {}, label), input) };
-            };
+            const field = (label, type, ph, ac) => { const input = el("input", { type, placeholder: ph, required: true, autocomplete: ac, maxlength: 100 }); return { input, node: el("label", {}, el("small", {}, label), input) }; };
             const name = field("YOUR NAME", "text", "What should we call you?", "name");
             const email = field("EMAIL", "email", "you@example.com", "email");
-            const pw = field("PASSWORD", "password", mode === "signup" ? "At least 6 characters" : "Your password", mode === "signup" ? "new-password" : "current-password");
+            const pw = field("PASSWORD", "password", mode === "signup" ? "At least 8 characters" : "Your password", mode === "signup" ? "new-password" : "current-password");
             const pw2 = field("CONFIRM PASSWORD", "password", "Type it again", "new-password");
+            const submit = el("button", { class: "primary-button", type: "submit" }, mode === "signup" ? "Create account" : "Log in");
 
             const form = el("form", { class: "st-form", onsubmit: async e => {
                 e.preventDefault();
-                msg.className = "form-msg";
+                msg.className = "form-msg"; msg.textContent = "";
+                const addr = email.input.value.trim().toLowerCase();
+                submit.disabled = true;
                 try {
-                    const acct = getAccount();
                     if (mode === "signup") {
-                        if (acct) { msg.textContent = "An account already exists on this device — log in instead."; return; }
-                        if (pw.input.value.length < 6) { msg.textContent = "Please use at least 6 characters for your password."; return; }
+                        if (pw.input.value.length < 8) { msg.textContent = "Please use at least 8 characters for your password."; return; }
                         if (pw.input.value !== pw2.input.value) { msg.textContent = "The two passwords don't match."; return; }
-                        const salt = newSalt();
-                        save("account", { name: name.input.value.trim(), email: email.input.value.trim().toLowerCase(), salt, hash: await hashPassword(pw.input.value, salt) });
+                        const { data, error } = await sb.auth.signUp({ email: addr, password: pw.input.value, options: { data: { name: name.input.value.trim() }, emailRedirectTo: SITE_URL } });
+                        if (error) throw error;
+                        if (data.session) { msg.classList.add("ok"); msg.textContent = "Welcome to downut ♡"; setTimeout(() => { location.hash = "#home"; }, 600); }
+                        else { msg.classList.add("ok"); msg.textContent = `Almost there! We've sent a confirmation link to ${addr}. Open it, then come back and log in. (Already have an account? Just log in.)`; }
                     } else {
-                        if (!acct) { msg.textContent = "No account yet — please sign up first."; return; }
-                        const ok = acct.email === email.input.value.trim().toLowerCase() && acct.hash === await hashPassword(pw.input.value, acct.salt);
-                        if (!ok) { msg.textContent = "That email or password isn't right."; return; }
+                        const { error } = await sb.auth.signInWithPassword({ email: addr, password: pw.input.value });
+                        if (error) throw error;
+                        msg.classList.add("ok"); msg.textContent = "Welcome back ♡";
+                        setTimeout(() => { location.hash = "#home"; }, 600);
                     }
-                    save("signedIn", true);
-                    save("name", getAccount().name);
-                    applyName();
-                    msg.classList.add("ok");
-                    msg.textContent = `Welcome, ${getAccount().name} ♡`;
-                    setTimeout(() => { location.hash = "#home"; }, 600);
-                } catch (err) { msg.textContent = err.message; }
-            } },
-                mode === "signup" ? name.node : null, email.node, pw.node, mode === "signup" ? pw2.node : null,
-                el("button", { class: "primary-button", type: "submit" }, mode === "signup" ? "Create account" : "Log in"), msg);
+                } catch (err) { msg.textContent = friendly(err); }
+                finally { submit.disabled = false; }
+            } }, mode === "signup" ? name.node : null, email.node, pw.node, mode === "signup" ? pw2.node : null, submit, msg);
 
-            const reset = mode === "login" && getAccount() ? el("button", { class: "link-btn", type: "button", onclick: () => {
-                if (confirm("Reset the account on this device? Your saved movies, notes and other data stay, but you'll need to sign up again.")) {
-                    localStorage.removeItem("downut:account"); localStorage.removeItem("downut:signedIn"); mode = "signup"; draw();
-                }
-            } }, "Forgot your password? Reset the account on this device") : null;
+            const forgot = mode === "login" ? el("button", { class: "link-btn", type: "button", onclick: async () => {
+                msg.className = "form-msg";
+                const addr = email.input.value.trim().toLowerCase();
+                if (!addr) { msg.textContent = "Type your email above first, then press this again."; return; }
+                const { error } = await sb.auth.resetPasswordForEmail(addr, { redirectTo: `${SITE_URL}` });
+                if (error) { msg.textContent = friendly(error); return; }
+                msg.classList.add("ok"); msg.textContent = `If ${addr} has an account, a reset link is on its way.`;
+            } }, "Forgot your password?") : null;
 
             box.replaceChildren(
                 el("div", { class: "pg-chips" }, [["login", "Log in"], ["signup", "Sign up"]].map(([v, l]) =>
                     el("button", { class: "chip lvl" + (mode === v ? " on" : ""), type: "button", onclick: () => { mode = v; draw(); } }, l))),
-                form, reset,
-                el("p", { class: "st-note" }, "Heads up: downut doesn't have a server yet, so your account lives only on this device and browser. Nothing is sent anywhere."));
+                form, forgot,
+                el("p", { class: "st-note" }, "Your account keeps your movies, notes, goals and everything else safe, and brings them to any device you log in on."));
         }
         draw();
         return shell("☺", "Log in", "Your personal space", box);
+    }
+
+    // The page the "reset your password" email opens
+    function resetPage() {
+        if (!sb) return shell("🔑", "New password", "Almost done", unavailable());
+        const msg = el("p", { class: "form-msg" });
+        const f = label => { const input = el("input", { type: "password", required: true, autocomplete: "new-password", maxlength: 100 }); return { input, node: el("label", {}, el("small", {}, label), input) }; };
+        const a = f("NEW PASSWORD"), b = f("CONFIRM NEW PASSWORD");
+        const form = el("form", { class: "st-form", onsubmit: async e => {
+            e.preventDefault();
+            msg.className = "form-msg";
+            if (!isSignedIn()) { msg.textContent = "This reset link has expired. Request a new one from the Log in page."; return; }
+            if (a.input.value.length < 8) { msg.textContent = "Please use at least 8 characters."; return; }
+            if (a.input.value !== b.input.value) { msg.textContent = "The two passwords don't match."; return; }
+            const { error } = await sb.auth.updateUser({ password: a.input.value });
+            if (error) { msg.textContent = friendly(error); return; }
+            msg.classList.add("ok"); msg.textContent = "Password updated ✓";
+            setTimeout(() => { location.hash = "#home"; }, 800);
+        } }, a.node, b.node, el("button", { class: "primary-button", type: "submit" }, "Save new password"), msg);
+        return shell("🔑", "New password", "Almost done", el("div", { class: "pg-card st-card" }, form));
     }
 
     function settingsPage() {
@@ -1606,39 +1776,44 @@
         }
 
         function account() {
-            const acct = getAccount();
+            if (!sb) return section("Account", "ACCOUNT", el("p", {}, "The account service couldn't load. Refresh the page to try again."));
             if (isSignedIn()) {
+                const u = currentUser(), nm = displayName() || u.email;
                 return section("Account", "ACCOUNT",
-                    el("div", { class: "acct-row" }, el("span", { class: "acct-avatar" }, (acct.name[0] || "?").toUpperCase()),
-                        el("div", { class: "acct-info" }, el("b", {}, acct.name), el("small", {}, acct.email))),
+                    el("div", { class: "acct-row" }, el("span", { class: "acct-avatar" }, (nm[0] || "?").toUpperCase()),
+                        el("div", { class: "acct-info" }, el("b", {}, nm), el("small", {}, u.email))),
+                    el("p", { class: "sync-status" }, cloud.status || "☁ Your data is saved to your account"),
                     el("div", { class: "st-actions" },
                         el("a", { class: "secondary-button", href: "#profile" }, "Edit profile"),
-                        el("button", { class: "secondary-button", type: "button", onclick: () => { save("signedIn", false); draw(); } }, "Log out")));
+                        el("button", { class: "secondary-button", type: "button", onclick: logOut }, "Log out")));
             }
-            return section("Account", "ACCOUNT", el("p", {}, acct ? "Welcome back! Log in to pick up where you left off." : "Create an account to make downut yours."),
-                el("div", { class: "st-actions" }, el("a", { class: "primary-button", href: "#login" }, acct ? "Log in" : "Log in / Sign up")));
+            return section("Account", "ACCOUNT", el("p", {}, "Log in to keep your data safe and use it on any device."),
+                el("div", { class: "st-actions" }, el("a", { class: "primary-button", href: "#login" }, "Log in / Sign up")));
         }
 
         function password() {
-            if (!isSignedIn()) return section("Change password", "SECURITY", el("p", {}, "Log in first, then you can change your password here."),
+            if (!sb || !isSignedIn()) return section("Change password", "SECURITY", el("p", {}, "Log in first, then you can change your password here."),
                 el("div", { class: "st-actions" }, el("a", { class: "secondary-button", href: "#login" }, "Log in")));
             const msg = el("p", { class: "form-msg" });
-            const f = (label, ac) => { const input = el("input", { type: "password", required: true, autocomplete: ac, maxlength: 80 }); return { input, node: el("label", {}, el("small", {}, label), input) }; };
+            const f = (label, ac) => { const input = el("input", { type: "password", required: true, autocomplete: ac, maxlength: 100 }); return { input, node: el("label", {}, el("small", {}, label), input) }; };
             const cur = f("CURRENT PASSWORD", "current-password"), nw = f("NEW PASSWORD", "new-password"), again = f("CONFIRM NEW PASSWORD", "new-password");
+            const btn = el("button", { class: "primary-button", type: "submit" }, "Change password");
             const form = el("form", { class: "st-form", onsubmit: async e => {
                 e.preventDefault();
-                msg.className = "form-msg";
+                msg.className = "form-msg"; msg.textContent = "";
+                btn.disabled = true;
                 try {
-                    const acct = getAccount();
-                    if (acct.hash !== await hashPassword(cur.input.value, acct.salt)) { msg.textContent = "Your current password isn't right."; return; }
-                    if (nw.input.value.length < 6) { msg.textContent = "Use at least 6 characters for the new password."; return; }
+                    if (nw.input.value.length < 8) { msg.textContent = "Use at least 8 characters for the new password."; return; }
                     if (nw.input.value !== again.input.value) { msg.textContent = "The new passwords don't match."; return; }
-                    const salt = newSalt();
-                    save("account", { ...acct, salt, hash: await hashPassword(nw.input.value, salt) });
+                    const check = await sb.auth.signInWithPassword({ email: currentUser().email, password: cur.input.value });   // confirm it's really you
+                    if (check.error) { msg.textContent = "Your current password isn't right."; return; }
+                    const { error } = await sb.auth.updateUser({ password: nw.input.value });
+                    if (error) throw error;
                     msg.classList.add("ok"); msg.textContent = "Password changed ✓";
                     cur.input.value = nw.input.value = again.input.value = "";
-                } catch (err) { msg.textContent = err.message; }
-            } }, cur.node, nw.node, again.node, el("button", { class: "primary-button", type: "submit" }, "Change password"), msg);
+                } catch (err) { msg.textContent = friendly(err); }
+                finally { btn.disabled = false; }
+            } }, cur.node, nw.node, again.node, btn, msg);
             return section("Change password", "SECURITY", form);
         }
 
@@ -1678,6 +1853,7 @@
         }
 
         function draw() { root.replaceChildren(appearance(), account(), password(), invite(), support()); }
+        authRefresh = draw;
         draw();
         return shell("⚙", "Settings", "Make it yours", root);
     }
@@ -1822,14 +1998,16 @@
         "your-card": soon("♡", "Your Card", "A little about you"),
         "locked-folder": soon("🔒", "Locked Folder", "Your private corner"),
         settings: settingsPage,
-        login: loginPage
+        login: loginPage,
+        reset: resetPage
     };
-    const TITLES = { profile: "Profile", "your-card": "Your Card", "locked-folder": "Locked Folder", settings: "Settings", login: "Log in", countdown: "Countdown", flashcards: "Flashcards" };
+    const TITLES = { profile: "Profile", "your-card": "Your Card", "locked-folder": "Locked Folder", settings: "Settings", login: "Log in", reset: "New password", countdown: "Countdown", flashcards: "Flashcards" };
 
     /* ---------- router ---------- */
     function route() {
         const id = decodeURIComponent((location.hash || "#home").slice(1));
         clearInterval(timer);
+        authRefresh = null;
         stopPreview();
         closeNotepad();
         if (sportsCleanup) { sportsCleanup(); sportsCleanup = null; }
