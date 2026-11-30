@@ -1669,8 +1669,37 @@
     function loginPage() {
         if (!sb) return shell("☺", "Log in", "Your personal space", unavailable());
         let mode = "login";
+        let pending = null;   // email + password from a sign-up that is waiting for the email link to be pressed
         const box = el("div", { class: "pg-card st-card" });
         authRefresh = () => { if (isSignedIn()) draw(); };
+
+        // The confirmation link may be opened on another device (e.g. your phone). This logs in here once it has been.
+        function drawPending() {
+            const status = el("p", { class: "form-msg" });
+            async function tryLogin(silent) {
+                if (!pending) return;
+                const { error } = await sb.auth.signInWithPassword({ email: pending.email, password: pending.password });
+                if (error) {
+                    if (!silent) status.textContent = /not confirmed/i.test(error.message) ? "Not confirmed yet — press the link in your email first, then try again." : friendly(error);
+                    return;
+                }
+                pending = null;
+                status.className = "form-msg ok"; status.textContent = "Welcome to downut ♡";
+                setTimeout(() => { location.hash = "#home"; }, 600);
+            }
+            const onFocus = () => {
+                if (!document.body.contains(box)) { window.removeEventListener("focus", onFocus); return; }
+                if (pending) tryLogin(true);   // coming back to this tab after confirming elsewhere
+            };
+            window.addEventListener("focus", onFocus);
+            box.replaceChildren(
+                el("h3", {}, "Check your email ✉️"),
+                el("p", {}, `We've sent a confirmation link to ${pending.email}. You can open it on any device, your phone is fine.`),
+                el("p", {}, "Once you've pressed the link, come back to this page and press the button below."),
+                el("div", { class: "st-actions" }, el("button", { class: "primary-button", type: "button", onclick: () => tryLogin(false) }, "I've confirmed — log me in")),
+                status,
+                el("button", { class: "link-btn", type: "button", onclick: () => { pending = null; mode = "signup"; draw(); } }, "Use a different email"));
+        }
 
         function draw() {
             if (isSignedIn()) {
@@ -1698,7 +1727,7 @@
                         const { data, error } = await sb.auth.signUp({ email: addr, password: pw.input.value, options: { data: { name: name.input.value.trim() }, emailRedirectTo: SITE_URL } });
                         if (error) throw error;
                         if (data.session) { msg.classList.add("ok"); msg.textContent = "Welcome to downut ♡"; setTimeout(() => { location.hash = "#home"; }, 600); }
-                        else { msg.classList.add("ok"); msg.textContent = `Almost there! We've sent a confirmation link to ${addr}. Open it, then come back and log in. (Already have an account? Just log in.)`; }
+                        else { pending = { email: addr, password: pw.input.value }; drawPending(); }
                     } else {
                         const { error } = await sb.auth.signInWithPassword({ email: addr, password: pw.input.value });
                         if (error) throw error;
