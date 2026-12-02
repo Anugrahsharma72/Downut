@@ -2335,7 +2335,7 @@ html[data-theme="light"] .rank-title { filter: brightness(0.7) saturate(1.5); }
 .ac-chart svg { color: var(--text); }
 
 /* Things that are dark on purpose (they sit on covers, scrims or dark glass) keep the dark palette in every theme */
-.wheel, .book, .story-win, .np-overlay, .lang-glyph, .pc-art {
+.wheel, .book, .story-win, .np-overlay, .lang-glyph, .pc-art,.yc-card {
     --w: 255, 255, 255;
     --base: 22, 16, 38;
     --scrim: 14, 9, 28;
@@ -2490,3 +2490,358 @@ html.liquid-cursor iframe { cursor: auto !important; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3); transition: transform 0.3s cubic-bezier(0.2, 0.9, 0.3, 1.3); }
 .switch[aria-checked="true"] { background: linear-gradient(110deg, #b68af1, #e79fcd); border-color: transparent; }
 .switch[aria-checked="true"]::after { transform: translateX(22px); }
+/* ==============================
+   YOUR CARD — 3D cosmic ID card & editor
+================================ */
+
+.yc-stage {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 20px;
+    margin: 10px 0 38px;
+}
+
+.yc-card {
+    --yc-a: #c999ff;
+    --yc-b: #f0a8dc;
+    --yc-bg: linear-gradient(135deg, rgba(130, 80, 215, 0.42), rgba(35, 22, 62, 0.88));
+    width: min(680px, 100%);
+    min-height: 410px;
+    perspective: 1400px;
+    cursor: pointer;
+    user-select: none;
+}
+
+.yc-inner {
+    position: relative;
+    width: 100%;
+    min-height: 410px;
+    transform-style: preserve-3d;
+    transition: transform 0.85s cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+.yc-card.flip .yc-inner {
+    transform: rotateY(180deg);
+}
+
+.yc-face {
+    position: relative;
+    width: 100%;
+    min-height: 410px;
+    padding: 28px 32px;
+    border-radius: 32px;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 16px;
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    background-image:
+        radial-gradient(circle at 14% 18%, color-mix(in srgb, var(--yc-a) 38%, transparent), transparent 52%),
+        radial-gradient(circle at 88% 82%, color-mix(in srgb, var(--yc-b) 34%, transparent), transparent 55%),
+        var(--yc-bg);
+    background-color: rgba(20, 14, 36, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    border-top-color: rgba(255, 255, 255, 0.45);
+    box-shadow:
+        0 26px 70px rgba(6, 3, 18, 0.55),
+        0 0 45px color-mix(in srgb, var(--yc-a) 22%, transparent),
+        inset 0 1px 0 rgba(255, 255, 255, 0.38);
+    backdrop-filter: blur(30px) saturate(175%);
+    -webkit-backdrop-filter: blur(30px) saturate(175%);
+}
+
+.yc-back {
+    position: absolute;
+    inset: 0;
+    transform: rotateY(180deg);
+}
+
+.yc-shine {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(125deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.03) 36%, transparent 60%);
+}
+
+.yc-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    font-size: 10.5px;
+    letter-spacing: 2.5px;
+    color: var(--yc-a);
+    font-weight: 700;
+}
+
+.yc-flip-hint {
+    color: rgba(244, 239, 255, 0.65);
+    font-weight: 500;
+    letter-spacing: 1px;
+}
+
+.yc-hero {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.yc-avatar {
+    flex: none;
+    width: 78px;
+    height: 78px;
+    border-radius: 26px;
+    display: grid;
+    place-items: center;
+    font-size: 36px;
+    background: linear-gradient(135deg, color-mix(in srgb, var(--yc-a) 45%, transparent), color-mix(in srgb, var(--yc-b) 35%, transparent));
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+}
+
+.yc-name-row {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+
+.yc-id h2 {
+    font-family: 'Playfair Display', serif;
+    font-size: clamp(26px, 4vw, 36px);
+    color: #fff;
+    line-height: 1.15;
+}
+
+.yc-pronouns {
+    padding: 3px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    color: var(--yc-b);
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.yc-tagline {
+    font-family: 'Playfair Display', serif;
+    font-style: italic;
+    font-size: 16px;
+    color: var(--yc-a);
+    margin-top: 4px;
+}
+
+.yc-bio {
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: rgba(244, 239, 255, 0.88);
+}
+
+.yc-vitals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.yc-pill,
+.yc-love {
+    padding: 6px 13px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    color: #fff;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.yc-favs {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.yc-fav {
+    padding: 11px 14px;
+    border-radius: 18px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    min-width: 0;
+}
+
+.yc-fav small {
+    display: block;
+    font-size: 10px;
+    letter-spacing: 1.8px;
+    color: var(--yc-a);
+    margin-bottom: 3px;
+}
+
+.yc-fav b {
+    display: block;
+    font-family: 'Playfair Display', serif;
+    font-size: 16px;
+    color: #fff;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.yc-block small {
+    display: block;
+    font-size: 10.5px;
+    letter-spacing: 2.2px;
+    color: var(--yc-b);
+    margin-bottom: 8px;
+}
+
+.yc-era {
+    font-family: 'Playfair Display', serif;
+    font-size: 20px;
+    color: #fff;
+    line-height: 1.4;
+}
+
+.yc-loves {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.yc-quote {
+    padding: 14px 18px;
+    border-radius: 18px;
+    font-family: 'Playfair Display', serif;
+    font-style: italic;
+    font-size: 16.5px;
+    color: rgba(244, 239, 255, 0.92);
+    background: rgba(255, 255, 255, 0.05);
+    border-left: 3px solid var(--yc-a);
+}
+
+.yc-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding-top: 10px;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12.5px;
+    color: rgba(244, 239, 255, 0.65);
+}
+
+.yc-foot span:last-child {
+    font-family: 'Playfair Display', serif;
+    font-weight: 700;
+    font-size: 18px;
+    color: #fff;
+}
+
+.yc-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 10px;
+}
+
+/* Editor panels */
+.yc-editor {
+    display: grid;
+    gap: 20px;
+}
+
+.yc-panel:hover {
+    transform: none;
+}
+
+.yc-panel h3 {
+    padding: 0;
+    margin-bottom: 14px;
+}
+
+.yc-sub-label {
+    display: block;
+    font-size: 10.5px;
+    letter-spacing: 2px;
+    color: var(--muted);
+    margin: 14px 0 8px;
+}
+
+.yc-dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    display: inline-block;
+}
+
+.yc-av-btn {
+    font-size: 18px;
+    padding: 8px 13px;
+}
+
+.yc-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 14px;
+}
+
+.yc-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.yc-field.full {
+    grid-column: 1 / -1;
+}
+
+.yc-field small {
+    font-size: 10px;
+    letter-spacing: 1.8px;
+    color: var(--muted);
+}
+
+.yc-field input,
+.yc-field textarea {
+    width: 100%;
+    padding: 11px 14px;
+    border-radius: 14px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: rgba(var(--w), 0.06);
+    border: 1px solid rgba(var(--w), 0.16);
+    color-scheme: var(--cs);
+}
+
+.yc-field textarea {
+    resize: vertical;
+}
+
+.yc-field input:focus,
+.yc-field textarea:focus {
+    outline: none;
+    border-color: rgba(201, 153, 255, 0.7);
+    box-shadow: 0 0 0 3px rgba(189, 139, 250, 0.18);
+}
+
+.yc-love-form {
+    margin-bottom: 14px;
+}
+
+@media (max-width: 580px) {
+    .yc-face {
+        padding: 22px 20px;
+    }
+    .yc-favs {
+        grid-template-columns: 1fr;
+    }
+    .yc-back {
+        position: relative;
+    }
+    .yc-card:not(.flip) .yc-back {
+        display: none;
+    }
+    .yc-card.flip .yc-front {
+        display: none;
+    }
+}
