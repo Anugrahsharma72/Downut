@@ -1993,6 +1993,370 @@
     }
 
     function profilePage() {
+        /* ---------- your card: interactive 3D personal card + PNG export ---------- */
+    const CARD_THEMES = [
+        ["nebula", "Nebula", "#c999ff", "#f0a8dc", "linear-gradient(135deg, rgba(130, 80, 215, 0.42), rgba(35, 22, 62, 0.88))"],
+        ["orchid", "Orchid", "#f0a8dc", "#f6c7b6", "linear-gradient(135deg, rgba(195, 85, 155, 0.42), rgba(46, 18, 48, 0.88))"],
+        ["comet",  "Comet",  "#8fd3f0", "#c999ff", "linear-gradient(135deg, rgba(70, 145, 200, 0.42), rgba(18, 30, 58, 0.88))"],
+        ["sunset", "Starlight", "#f6c7b6", "#f0a8dc", "linear-gradient(135deg, rgba(210, 125, 110, 0.42), rgba(48, 24, 38, 0.88))"],
+        ["void",   "Midnight", "#b69cf5", "#8fd3f0", "linear-gradient(135deg, rgba(45, 40, 75, 0.55), rgba(10, 10, 18, 0.94))"]
+    ];
+    const CARD_AVATARS = ["✧", "☾", "♡", "✦", "🪐", "🦋", "🎧", "🌷", "⚡", "🐱", "☕", "🎨"];
+
+    function yourCardPage() {
+        const st = load("yourCard", null) || {};
+        st.name = load("name", "") || st.name || "";
+        st.pronouns ??= "";
+        st.tagline ??= "";
+        st.bio ??= "";
+        st.avatar ??= "✧";
+        st.theme ??= "nebula";
+        st.bday ??= "";
+        st.sign ??= "";
+        st.place ??= "";
+        st.mood ??= "";
+        st.era ??= "";
+        st.quote ??= "";
+        st.favMovie ??= "";
+        st.favSong ??= "";
+        st.favBook ??= "";
+        st.favSport ??= "";
+        st.loves = Array.isArray(st.loves) ? st.loves : ["late-night music", "rainy evenings", "stargazing"];
+
+        let flipped = false;
+
+        const persist = () => {
+            save("yourCard", st);
+            if (st.name.trim() !== load("name", "")) {
+                save("name", st.name.trim());
+                applyName();
+            }
+        };
+
+        // Pick top items from the user's saved collections
+        function pullFromUniverse() {
+            const pickTop = arr => [...arr].sort((a, b) => (b.fav ? 1 : 0) - (a.fav ? 1 : 0) || (b.r || 0) - (a.r || 0))[0];
+            const mv = pickTop(load("movies", []));
+            const ms = pickTop(load("music", []));
+            const bk = pickTop(load("books", []));
+            const sp = [...load("sports", [])].sort((a, b) => (b.lvl || 0) - (a.lvl || 0))[0];
+            if (mv) st.favMovie = mv.title;
+            if (ms) st.favSong = ms.artist ? `${ms.title} — ${ms.artist}` : ms.title;
+            if (bk) st.favBook = bk.title;
+            if (sp) st.favSport = `${sp.emoji || ""} ${sp.name}`.trim();
+            persist();
+            syncInputs();
+            renderCard();
+        }
+
+        const cardWrap = el("div", { class: "yc-stage" });
+        const cardNode = el("div", { class: "yc-card", onclick: e => {
+            if (e.target.closest("button, a, input")) return;
+            flipped = !flipped;
+            cardNode.classList.toggle("flip", flipped);
+        } });
+
+        function renderCard() {
+            const th = CARD_THEMES.find(t => t[0] === st.theme) || CARD_THEMES[0];
+            cardNode.style.setProperty("--yc-a", th[2]);
+            cardNode.style.setProperty("--yc-b", th[3]);
+            cardNode.style.setProperty("--yc-bg", th[4]);
+            cardNode.classList.toggle("flip", flipped);
+
+            const displayNm = st.name.trim() || "Your Name";
+            const vitals = [
+                st.bday && ["🎂", st.bday],
+                st.sign && ["✦", st.sign],
+                st.place && ["📍", st.place],
+                st.mood && ["💭", st.mood]
+            ].filter(Boolean);
+
+            const favs = [
+                ["🎬", "MOVIE", st.favMovie || "Add a movie"],
+                ["♫", "ON REPEAT", st.favSong || "Add a song"],
+                ["📖", "BOOK", st.favBook || "Add a book"],
+                ["⚽", "SPORT / HOBBY", st.favSport || "Add a hobby"]
+            ];
+
+            const front = el("div", { class: "yc-face yc-front" },
+                el("div", { class: "yc-shine" }),
+                el("div", { class: "yc-top" },
+                    el("span", { class: "yc-pass" }, "DOWNUT UNIVERSE PASS ✧"),
+                    el("span", { class: "yc-flip-hint" }, "Tap to flip ↻")),
+                el("div", { class: "yc-hero" },
+                    el("div", { class: "yc-avatar" }, st.avatar || (displayNm[0] || "✧").toUpperCase()),
+                    el("div", { class: "yc-id" },
+                        el("div", { class: "yc-name-row" },
+                            el("h2", {}, displayNm),
+                            st.pronouns ? el("span", { class: "yc-pronouns" }, st.pronouns) : null),
+                        el("p", { class: "yc-tagline" }, st.tagline || "Exploring my little corner of the universe"))),
+                st.bio ? el("p", { class: "yc-bio" }, st.bio) : null,
+                vitals.length ? el("div", { class: "yc-vitals" }, vitals.map(([ico, txt]) =>
+                    el("span", { class: "yc-pill" }, `${ico} ${txt}`))) : null,
+                el("div", { class: "yc-favs" }, favs.map(([ico, lbl, val]) =>
+                    el("div", { class: "yc-fav" },
+                        el("small", {}, `${ico} ${lbl}`),
+                        el("b", {}, val)))));
+
+            const totalSaved = ["movies", "music", "books", "sports", "flashcards", "countdown"]
+                .reduce((n, k) => n + load(k, []).length, 0) + acadsCount() + codingCount();
+
+            const back = el("div", { class: "yc-face yc-back" },
+                el("div", { class: "yc-shine" }),
+                el("div", { class: "yc-top" },
+                    el("span", { class: "yc-pass" }, `♡ ${displayNm.toUpperCase()}'S ORBIT`),
+                    el("span", { class: "yc-flip-hint" }, "Tap to flip ↻")),
+                st.era ? el("div", { class: "yc-block" },
+                    el("small", {}, "✦ CURRENT ERA"),
+                    el("p", { class: "yc-era" }, st.era)) : null,
+                el("div", { class: "yc-block" },
+                    el("small", {}, "♡ LITTLE THINGS I LOVE"),
+                    el("div", { class: "yc-loves" }, st.loves.length
+                        ? st.loves.map(l => el("span", { class: "yc-love" }, `✧ ${l}`))
+                        : el("span", { class: "yc-muted" }, "Add things you love below"))),
+                st.quote ? el("blockquote", { class: "yc-quote" }, `“${st.quote}”`) : null,
+                el("div", { class: "yc-foot" },
+                    el("span", {}, `${totalSaved} memories & items in downut`),
+                    el("span", {}, "downut.")));
+
+            cardNode.replaceChildren(el("div", { class: "yc-inner" }, front, back));
+        }
+
+        // Export card as a clean PNG image via Canvas
+        function downloadCardPNG() {
+            const th = CARD_THEMES.find(t => t[0] === st.theme) || CARD_THEMES[0];
+            const c = document.createElement("canvas");
+            c.width = 1080; c.height = 680;
+            const g = c.getContext("2d");
+
+            // Rounded card background
+            g.beginPath();
+            g.roundRect(0, 0, c.width, c.height, 44);
+            g.clip();
+
+            const bg = g.createLinearGradient(0, 0, c.width, c.height);
+            bg.addColorStop(0, "#1c1335");
+            bg.addColorStop(0.55, "#120d24");
+            bg.addColorStop(1, "#241538");
+            g.fillStyle = bg;
+            g.fillRect(0, 0, c.width, c.height);
+
+            // Soft glowing orbs
+            const glow = (x, y, r, col) => {
+                const rad = g.createRadialGradient(x, y, 0, x, y, r);
+                rad.addColorStop(0, col + "55");
+                rad.addColorStop(1, col + "00");
+                g.fillStyle = rad;
+                g.fillRect(0, 0, c.width, c.height);
+            };
+            glow(180, 120, 340, th[2]);
+            glow(920, 540, 380, th[3]);
+
+            // Border
+            g.strokeStyle = "rgba(255,255,255,0.22)";
+            g.lineWidth = 4;
+            g.strokeRect(2, 2, c.width - 4, c.height - 4);
+
+            // Header
+            g.fillStyle = th[2];
+            g.font = "700 18px 'DM Sans', sans-serif";
+            g.fillText("DOWNUT UNIVERSE PASS  ✧", 64, 68);
+
+            // Avatar circle
+            g.fillStyle = "rgba(255,255,255,0.1)";
+            g.beginPath();
+            g.arc(114, 158, 50, 0, Math.PI * 2);
+            g.fill();
+            g.font = "44px sans-serif";
+            g.textAlign = "center";
+            g.fillStyle = "#ffffff";
+            g.fillText(st.avatar || "✧", 114, 174);
+            g.textAlign = "left";
+
+            // Name & Tagline
+            const nm = st.name.trim() || "Your Name";
+            g.fillStyle = "#ffffff";
+            g.font = "700 46px 'Playfair Display', Georgia, serif";
+            g.fillText(nm + (st.pronouns ? ` (${st.pronouns})` : ""), 190, 152);
+
+            g.fillStyle = "#d6a7ff";
+            g.font = "italic 23px 'Playfair Display', Georgia, serif";
+            g.fillText(st.tagline || "Exploring my little corner of the universe", 190, 188);
+
+            // Bio
+            if (st.bio) {
+                g.fillStyle = "rgba(244,239,255,0.86)";
+                g.font = "22px 'DM Sans', sans-serif";
+                g.fillText(st.bio.slice(0, 88), 64, 255);
+            }
+
+            // Vitals line
+            const vitals = [st.bday && `🎂 ${st.bday}`, st.sign && `✦ ${st.sign}`, st.place && `📍 ${st.place}`, st.mood && `💭 ${st.mood}`].filter(Boolean).join("    ·    ");
+            if (vitals) {
+                g.fillStyle = th[3];
+                g.font = "600 20px 'DM Sans', sans-serif";
+                g.fillText(vitals, 64, 305);
+            }
+
+            // Favorites boxes
+            const favs = [
+                ["🎬 MOVIE", st.favMovie || "—"],
+                ["♫ ON REPEAT", st.favSong || "—"],
+                ["📖 BOOK", st.favBook || "—"],
+                ["⚽ SPORT / HOBBY", st.favSport || "—"]
+            ];
+            favs.forEach(([lbl, val], idx) => {
+                const col = idx % 2, row = Math.floor(idx / 2);
+                const x = 64 + col * 484, y = 345 + row * 112;
+                g.fillStyle = "rgba(255,255,255,0.06)";
+                g.beginPath();
+                g.roundRect(x, y, 464, 94, 20);
+                g.fill();
+                g.fillStyle = th[2];
+                g.font = "700 15px 'DM Sans', sans-serif";
+                g.fillText(lbl, x + 22, y + 34);
+                g.fillStyle = "#ffffff";
+                g.font = "600 23px 'Playfair Display', Georgia, serif";
+                g.fillText(val.slice(0, 34), x + 22, y + 68);
+            });
+
+            // Loves footer
+            if (st.loves.length) {
+                g.fillStyle = "rgba(244,239,255,0.75)";
+                g.font = "19px 'DM Sans', sans-serif";
+                g.fillText("♡ Loves: " + st.loves.slice(0, 6).join("  ·  "), 64, 625);
+            }
+            g.fillStyle = th[2];
+            g.font = "700 26px 'Playfair Display', Georgia, serif";
+            g.textAlign = "right";
+            g.fillText("downut.", c.width - 64, 625);
+
+            const link = el("a", { href: c.toDataURL("image/png"), download: `${(st.name.trim() || "downut").toLowerCase().replace(/\s+/g, "-")}-card.png` });
+            document.body.append(link); link.click(); link.remove();
+        }
+
+        // Action bar under the card
+        const copyBtn = el("button", { class: "secondary-button", type: "button", onclick: async () => {
+            const summary = [
+                `✧ ${st.name || "My"} downut card ${st.pronouns ? `(${st.pronouns})` : ""}`,
+                st.tagline,
+                st.bio,
+                [st.bday && `🎂 ${st.bday}`, st.sign && `✦ ${st.sign}`, st.place && `📍 ${st.place}`, st.mood && `💭 ${st.mood}`].filter(Boolean).join(" · "),
+                st.favMovie && `🎬 ${st.favMovie}`,
+                st.favSong && `♫ ${st.favSong}`,
+                st.favBook && `📖 ${st.favBook}`,
+                st.favSport && `⚽ ${st.favSport}`,
+                st.loves.length && `♡ Loves: ${st.loves.join(", ")}`
+            ].filter(Boolean).join("\n");
+            try { await navigator.clipboard.writeText(summary); } catch {}
+            copyBtn.textContent = "Copied ✓";
+            setTimeout(() => { copyBtn.textContent = "⧉ Copy card text"; }, 1500);
+        } }, "⧉ Copy card text");
+
+        const toolbar = el("div", { class: "yc-toolbar" },
+            el("button", { class: "primary-button", type: "button", onclick: () => { flipped = !flipped; renderCard(); } }, "↻ Flip card"),
+            el("button", { class: "secondary-button", type: "button", onclick: pullFromUniverse }, "✧ Pull from my universe"),
+            el("button", { class: "secondary-button", type: "button", onclick: downloadCardPNG }, "⬇ Download PNG"),
+            copyBtn);
+
+        cardWrap.append(cardNode, toolbar);
+
+        /* ----- Editor panels ----- */
+        const inputs = {};
+        function field(label, key, ph, max = 60, multi = false) {
+            const node = multi
+                ? el("textarea", { rows: "2", maxlength: String(max), placeholder: ph })
+                : el("input", { type: "text", maxlength: String(max), placeholder: ph });
+            node.value = st[key] || "";
+            node.addEventListener("input", () => { st[key] = node.value; persist(); renderCard(); });
+            inputs[key] = node;
+            return el("label", { class: "yc-field" + (multi ? " full" : "") }, el("small", {}, label), node);
+        }
+        function syncInputs() {
+            Object.entries(inputs).forEach(([k, node]) => { node.value = st[k] || ""; });
+        }
+
+        // Theme & Avatar pickers
+        const themeChips = el("div", { class: "pg-chips" });
+        const avatarChips = el("div", { class: "pg-chips yc-avatars" });
+        function drawPickers() {
+            themeChips.replaceChildren(...CARD_THEMES.map(([id, label, col]) =>
+                el("button", { type: "button", class: "chip" + (st.theme === id ? " on" : ""), onclick: () => {
+                    st.theme = id; persist(); drawPickers(); renderCard();
+                } }, el("span", { class: "yc-dot", style: `background:${col}` }), label)));
+
+            avatarChips.replaceChildren(...CARD_AVATARS.map(em =>
+                el("button", { type: "button", class: "chip yc-av-btn" + (st.avatar === em ? " on" : ""), onclick: () => {
+                    st.avatar = em; persist(); drawPickers(); renderCard();
+                } }, em)));
+        }
+
+        // "Little things I love" tag manager
+        const lovesList = el("div", { class: "pg-chips" });
+        const loveInput = el("input", { type: "text", placeholder: "Add something you love (e.g. iced coffee, sunsets)…", maxlength: 36 });
+        function drawLoves() {
+            lovesList.replaceChildren(...st.loves.map(item =>
+                el("span", { class: "chip" }, `✧ ${item}`,
+                    el("button", { type: "button", class: "chip-x", "aria-label": `Remove ${item}`, onclick: () => {
+                        st.loves = st.loves.filter(x => x !== item);
+                        persist(); drawLoves(); renderCard();
+                    } }, "×"))));
+        }
+        const loveForm = el("form", { class: "pg-form yc-love-form", onsubmit: e => {
+            e.preventDefault();
+            const v = loveInput.value.trim();
+            if (!v || st.loves.includes(v)) return;
+            st.loves.push(v);
+            loveInput.value = "";
+            persist(); drawLoves(); renderCard();
+        } }, loveInput, el("button", { class: "primary-button", type: "submit" }, "+ Add"));
+
+        const editor = el("div", { class: "yc-editor" },
+            el("section", { class: "pg-card yc-panel" },
+                el("p", { class: "eyebrow" }, "CARD STYLE"),
+                el("h3", {}, "Aura & Symbol"),
+                el("small", { class: "yc-sub-label" }, "AURA COLOUR"),
+                themeChips,
+                el("small", { class: "yc-sub-label" }, "YOUR SYMBOL"),
+                avatarChips),
+
+            el("section", { class: "pg-card yc-panel" },
+                el("p", { class: "eyebrow" }, "FRONT OF CARD"),
+                el("h3", {}, "Who you are"),
+                el("div", { class: "yc-form-grid" },
+                    field("YOUR NAME", "name", "What should we call you?", 28),
+                    field("PRONOUNS", "pronouns", "e.g. she/her · he/him · they/them", 20),
+                    field("ONE-LINE VIBE / TAGLINE", "tagline", "e.g. Collecting moments & late-night playlists", 70, true),
+                    field("A LITTLE ABOUT YOU", "bio", "Write a short bio for your card…", 160, true),
+                    field("BIRTHDAY", "bday", "e.g. 14 Oct", 24),
+                    field("ZODIAC / MBTI", "sign", "e.g. Libra · INFJ", 28),
+                    field("ORBIT / LOCATION", "place", "e.g. Earth · Night owl", 28),
+                    field("CURRENT MOOD", "mood", "e.g. Daydreaming ✧", 28))),
+
+            el("section", { class: "pg-card yc-panel" },
+                el("p", { class: "eyebrow" }, "FAVOURITES"),
+                el("h3", {}, "Your universe highlights"),
+                el("div", { class: "yc-form-grid" },
+                    field("FAVOURITE MOVIE", "favMovie", "Or press 'Pull from my universe' above", 50),
+                    field("SONG ON REPEAT", "favSong", "Song — Artist", 50),
+                    field("FAVOURITE BOOK", "favBook", "Book title", 50),
+                    field("SPORT / HOBBY", "favSport", "What you love doing", 50))),
+
+            el("section", { class: "pg-card yc-panel" },
+                el("p", { class: "eyebrow" }, "BACK OF CARD"),
+                el("h3", {}, "Little things & current era"),
+                el("div", { class: "yc-form-grid" },
+                    field("CURRENT ERA / OBSESSION", "era", "e.g. In my quiet focus & romanticising life era", 90, true),
+                    field("COMFORT QUOTE", "quote", "A line you want on the back of your card…", 120, true)),
+                el("small", { class: "yc-sub-label" }, "THINGS YOU LOVE"),
+                loveForm,
+                lovesList));
+
+        drawPickers();
+        drawLoves();
+        renderCard();
+        return shell("♡", "Your Card", "A little about you", cardWrap, editor);
+    }
         const input = el("input", { type: "text", placeholder: "What should downut call you?", maxlength: 24, value: load("name", "") });
         const msg = el("p", { class: "pg-sub" });
         const form = el("form", { class: "pg-form", onsubmit: e => {
